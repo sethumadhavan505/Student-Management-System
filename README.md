@@ -4,6 +4,7 @@ A responsive student-record management starter built with **Python, Flask, SQLit
 
 ## Features
 - Add, view, search, update, and delete student records (CRUD)
+- Select matching records individually or all at once and confirm safe, atomic bulk deletion
 - Search by student name, displayed student ID, roll number, department, or email; combine search with department and academic-year filters, or clear all filters
 - Department filter options are populated from saved records; unmatched searches show an explanatory message
 - Required-field and email-format validation
@@ -104,6 +105,7 @@ frontends.
 | POST | `/api/students/import` | Atomically import validated students |
 | PUT | `/api/students/<id>` | Update a student |
 | DELETE | `/api/students/<id>` | Delete a student |
+| DELETE | `/api/students` | Atomically delete selected students using `{"ids":[1,2]}` |
 
 Example JSON:
 ```json
