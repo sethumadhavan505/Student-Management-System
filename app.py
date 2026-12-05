@@ -367,6 +367,45 @@ def create_app(test_config=None):
             return jsonify({"error":"Database operation failed."}),500
         if cur.rowcount==0: return jsonify({"error":"Student not found."}),404
         return jsonify({"message":"Student deleted successfully."})
+
+    @app.delete("/api/students")
+    def delete_students():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("ids"), list):
+            return jsonify({"error":"Request body must include an ids array."}),400
+
+        student_ids = payload["ids"]
+        if not student_ids:
+            return jsonify({"error":"Select at least one student to delete."}),400
+        if any(type(student_id) is not int or student_id <= 0 for student_id in student_ids):
+            return jsonify({"error":"Student IDs must be positive integers."}),400
+        if len(set(student_ids)) != len(student_ids):
+            return jsonify({"error":"Student IDs must not contain duplicates."}),400
+
+        placeholders = ",".join("?" for _ in student_ids)
+        try:
+            connection = db()
+            connection.execute("BEGIN IMMEDIATE")
+            existing_count = connection.execute(
+                f"SELECT COUNT(*) FROM students WHERE id IN ({placeholders})",
+                student_ids,
+            ).fetchone()[0]
+            if existing_count != len(student_ids):
+                rollback_db()
+                return jsonify({"error":"One or more students were not found."}),404
+
+            deleted_count = connection.execute(
+                f"DELETE FROM students WHERE id IN ({placeholders})",
+                student_ids,
+            ).rowcount
+            connection.commit()
+        except sqlite3.DatabaseError:
+            rollback_db()
+            return jsonify({"error":"Database operation failed."}),500
+        return jsonify({
+            "message":"Selected students deleted successfully.",
+            "deleted":deleted_count,
+        })
     return app
 app=create_app()
 if __name__=="__main__":

@@ -275,6 +275,14 @@ select:focus {
   box-shadow: 0 0 0 3px #9b4cc11a;
 }
 
+td input[type="checkbox"],
+th input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;
@@ -315,6 +323,21 @@ select:focus {
 .secondary {
   background: #f3eef8;
   color: #55216f;
+}
+
+.danger {
+  background: #fff0f0;
+  color: #b42318;
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .hidden {
@@ -430,7 +453,7 @@ select:focus {
 
 table {
   width: 100%;
-  min-width: 580px;
+  min-width: 620px;
   border-collapse: collapse;
   font-size: 12px;
   text-align: left;

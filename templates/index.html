@@ -195,6 +195,13 @@
             </button>
           </div>
 
+          <div class="bulk-actions">
+            <span id="selectedCount" role="status" aria-live="polite">0 selected</span>
+            <button class="btn danger" id="bulkDeleteButton" type="button" disabled>
+              Delete selected (0)
+            </button>
+          </div>
+
           <section id="importPreview" class="import-preview hidden" aria-labelledby="importTitle">
             <div class="import-heading">
               <h3 id="importTitle">CSV import preview</h3>
@@ -227,6 +234,14 @@
             <table>
               <thead>
                 <tr>
+                  <th scope="col">
+                    <input
+                      id="selectAllStudents"
+                      type="checkbox"
+                      aria-label="Select all students matching the current filters"
+                      disabled
+                    >
+                  </th>
                   <th scope="col">Student</th>
                   <th scope="col">Roll number</th>
                   <th scope="col">Department</th>
@@ -237,7 +252,7 @@
               </thead>
               <tbody id="studentTable">
                 <tr>
-                  <td colspan="6" class="empty">Loading student records...</td>
+                  <td colspan="7" class="empty">Loading student records...</td>
                 </tr>
               </tbody>
             </table>

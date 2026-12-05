@@ -649,6 +649,117 @@ def test_delete_removes_row_from_db(client):
     rows = client.get("/api/students").get_json()
     assert rows == []
 
+
+def test_bulk_delete_removes_selected_students(client):
+    first = client.post("/api/students", json=student()).get_json()
+    second = client.post(
+        "/api/students",
+        json=student(
+            name="Ravi Kumar",
+            roll_number="IT002",
+            email="ravi@example.com",
+        ),
+    ).get_json()
+    remaining = client.post(
+        "/api/students",
+        json=student(
+            name="Mina Das",
+            roll_number="IT003",
+            email="mina@example.com",
+        ),
+    ).get_json()
+
+    response = client.delete(
+        "/api/students",
+        json={"ids": [first["id"], second["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "deleted": 2,
+        "message": "Selected students deleted successfully.",
+    }
+    assert [row["id"] for row in client.get("/api/students").get_json()] == [
+        remaining["id"]
+    ]
+
+
+def test_bulk_delete_does_not_partially_delete_when_an_id_is_missing(client):
+    first = client.post("/api/students", json=student()).get_json()
+    second = client.post(
+        "/api/students",
+        json=student(
+            name="Ravi Kumar",
+            roll_number="IT002",
+            email="ravi@example.com",
+        ),
+    ).get_json()
+
+    response = client.delete(
+        "/api/students",
+        json={"ids": [first["id"], 999999]},
+    )
+
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "One or more students were not found."}
+    assert {row["id"] for row in client.get("/api/students").get_json()} == {
+        first["id"],
+        second["id"],
+    }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"ids": []},
+        {"ids": ["1"]},
+        {"ids": [True]},
+        {"ids": [1, 1]},
+    ],
+)
+def test_bulk_delete_rejects_invalid_id_lists(client, payload):
+    response = client.delete("/api/students", json=payload)
+
+    assert response.status_code == 400
+    assert "error" in response.get_json()
+    assert client.get("/api/students").get_json() == []
+
+
+def test_bulk_delete_database_failure_returns_safe_error(client, monkeypatch):
+    import sqlite3
+
+    def raise_db_error(*args, **kwargs):
+        raise sqlite3.DatabaseError("simulated db failure")
+
+    monkeypatch.setattr("sqlite3.connect", raise_db_error)
+    response = client.delete("/api/students", json={"ids": [1]})
+
+    assert response.status_code == 500
+    assert response.get_json() == {"error": "Database operation failed."}
+
+
+def test_bulk_delete_requires_csrf_token(client):
+    anonymous_client = client.application.test_client()
+    login_page = anonymous_client.get("/login")
+    login_token = re.search(
+        rb'name="csrf_token" value="([^"]+)"', login_page.data
+    ).group(1).decode()
+    anonymous_client.post(
+        "/login",
+        data={
+            "csrf_token": login_token,
+            "username": "test-admin",
+            "password": "test-password",
+        },
+    )
+
+    response = anonymous_client.delete("/api/students", json={"ids": [1]})
+
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Invalid or missing CSRF token."}
+
+
 # ----------------------------------------------------------------------
 # Additional tests for invalid input and boundary values
 # ----------------------------------------------------------------------
@@ -997,3 +1108,20 @@ def test_import_preview_and_controls_are_present_in_both_frontends(client):
     assert "function renderImportPreview" in script
     assert "CSV is missing required columns:" in script
     assert "CSV contains duplicate column headers." in script
+
+
+def test_bulk_selection_controls_are_present_in_both_frontends(client):
+    project_root = Path(__file__).resolve().parents[1]
+    flask_page = client.get("/").get_data(as_text=True)
+    demo_page = (project_root / "index.html").read_text(encoding="utf-8")
+    script = (project_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+
+    for page in (flask_page, demo_page):
+        assert 'id="selectAllStudents"' in page
+        assert 'id="bulkDeleteButton"' in page
+        assert 'id="selectedCount"' in page
+
+    assert 'data-select-student=' in script
+    assert '"/api/students"' in script
+    assert "Delete selected" in script
+    assert "deleted successfully." in script

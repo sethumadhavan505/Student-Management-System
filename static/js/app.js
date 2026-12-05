@@ -1,5 +1,8 @@
 const form = document.getElementById("studentForm");
 const tableBody = document.getElementById("studentTable");
+const selectAllCheckbox = document.getElementById("selectAllStudents");
+const selectedCount = document.getElementById("selectedCount");
+const bulkDeleteButton = document.getElementById("bulkDeleteButton");
 const message = document.getElementById("formMessage");
 const resultsStatus = document.getElementById("resultsStatus");
 const searchInput = document.getElementById("searchInput");
@@ -34,6 +37,7 @@ const localStorageKey = "student-management-system.students.v1";
 const usesBrowserStorage = document.body.dataset.storage === "local";
 let students = [];
 let pendingImport = [];
+let selectedStudentIds = new Set();
 let loadSequence = 0;
 let searchTimer;
 
@@ -145,6 +149,36 @@ function localRequest(url, options) {
     };
     saveLocalStudents([...records, student]);
     return student;
+  }
+
+  if (
+    requestUrl.pathname.endsWith("/api/students") &&
+    method === "DELETE"
+  ) {
+    if (!Array.isArray(values.ids)) {
+      throw new Error("Request body must include an ids array.");
+    }
+    if (!values.ids.length) {
+      throw new Error("Select at least one student to delete.");
+    }
+    if (values.ids.some((id) => !Number.isInteger(id) || id <= 0)) {
+      throw new Error("Student IDs must be positive integers.");
+    }
+    const selectedIds = new Set(values.ids);
+    if (selectedIds.size !== values.ids.length) {
+      throw new Error("Student IDs must not contain duplicates.");
+    }
+    if (values.ids.some((id) => !records.some((record) => Number(record.id) === id))) {
+      throw new Error("One or more students were not found.");
+    }
+
+    saveLocalStudents(
+      records.filter((record) => !selectedIds.has(Number(record.id))),
+    );
+    return {
+      message: "Selected students deleted successfully.",
+      deleted: selectedIds.size,
+    };
   }
 
   if (studentPath && method === "PUT") {
@@ -308,8 +342,9 @@ function exportStudentsToCsv() {
 function renderStudents(records) {
   if (!records.length) {
     tableBody.innerHTML =
-      '<tr><td colspan="6" class="empty">No students match the selected search and filters.</td></tr>';
+      '<tr><td colspan="7" class="empty">No students match the selected search and filters.</td></tr>';
     resultsStatus.textContent = "No students match the selected search and filters.";
+    updateSelectionControls();
     return;
   }
 
@@ -318,6 +353,14 @@ function renderStudents(records) {
     .map(
       (student) => `
         <tr>
+          <td>
+            <input
+              type="checkbox"
+              data-select-student="${escapeHtml(student.id)}"
+              aria-label="Select ${escapeHtml(student.name)}"
+              ${selectedStudentIds.has(Number(student.id)) ? "checked" : ""}
+            >
+          </td>
           <td>
             ${escapeHtml(student.name)}
             <span class="student-sub">Student ID: ${escapeHtml(student.id)}</span>
@@ -336,6 +379,45 @@ function renderStudents(records) {
       `,
     )
     .join("");
+  updateSelectionControls();
+}
+
+function updateSelectionControls() {
+  const selectedIds = [...selectedStudentIds];
+  const visibleIds = students.map((student) => Number(student.id));
+  const visibleSelectedCount = visibleIds.filter((id) => selectedStudentIds.has(id)).length;
+
+  tableBody.querySelectorAll("[data-select-student]").forEach((checkbox) => {
+    checkbox.checked = selectedStudentIds.has(Number(checkbox.dataset.selectStudent));
+  });
+  selectedCount.textContent = `${selectedIds.length} selected`;
+  bulkDeleteButton.textContent = `Delete selected (${selectedIds.length})`;
+  bulkDeleteButton.disabled = selectedIds.length === 0;
+  selectAllCheckbox.disabled = visibleIds.length === 0;
+  selectAllCheckbox.checked =
+    visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
+  selectAllCheckbox.indeterminate =
+    visibleSelectedCount > 0 && visibleSelectedCount < visibleIds.length;
+}
+
+selectAllCheckbox.addEventListener("change", () => {
+  students.forEach((student) => {
+    const studentId = Number(student.id);
+    if (selectAllCheckbox.checked) {
+      selectedStudentIds.add(studentId);
+    } else {
+      selectedStudentIds.delete(studentId);
+    }
+  });
+  updateSelectionControls();
+});
+
+function clearSelectedStudents() {
+  selectedStudentIds.clear();
+  tableBody.querySelectorAll("[data-select-student]").forEach((checkbox) => {
+    checkbox.checked = false;
+  });
+  updateSelectionControls();
 }
 
 function setDirectoryStatus(text, type = "") {
@@ -346,8 +428,11 @@ function setDirectoryStatus(text, type = "") {
 async function loadStudents() {
   window.clearTimeout(searchTimer);
   const sequence = ++loadSequence;
+  selectedStudentIds.clear();
+  students = [];
+  updateSelectionControls();
   setDirectoryStatus("Loading student records...", "loading");
-  tableBody.innerHTML = '<tr><td colspan="6" class="empty">Loading student records...</td></tr>';
+  tableBody.innerHTML = '<tr><td colspan="7" class="empty">Loading student records...</td></tr>';
   try {
     const params = new URLSearchParams();
     if (searchInput.value.trim()) params.set("q", searchInput.value.trim());
@@ -393,7 +478,7 @@ async function loadStudents() {
     if (sequence !== loadSequence) {
       return;
     }
-    tableBody.innerHTML = `<tr><td colspan="6" class="empty">${escapeHtml(error.message)}</td></tr>`;
+    tableBody.innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(error.message)}</td></tr>`;
     resultsStatus.textContent = `Unable to load student records: ${error.message}`;
     setDirectoryStatus(error.message, "error");
   }
@@ -402,6 +487,7 @@ async function loadStudents() {
 function scheduleStudentLoad() {
   window.clearTimeout(searchTimer);
   loadSequence += 1;
+  clearSelectedStudents();
   searchTimer = window.setTimeout(loadStudents, 250);
 }
 
@@ -589,6 +675,52 @@ tableBody.addEventListener("click", async (event) => {
     } catch (error) {
       showMessage(error.message, "error");
     }
+  }
+});
+
+tableBody.addEventListener("change", (event) => {
+  const checkbox = event.target;
+  if (!(checkbox instanceof HTMLInputElement) || !checkbox.dataset.selectStudent) {
+    return;
+  }
+
+  const studentId = Number(checkbox.dataset.selectStudent);
+  if (checkbox.checked) {
+    selectedStudentIds.add(studentId);
+  } else {
+    selectedStudentIds.delete(studentId);
+  }
+
+  updateSelectionControls();
+});
+
+bulkDeleteButton.addEventListener("click", async () => {
+  const studentIds = [...selectedStudentIds];
+  if (!studentIds.length) {
+    return;
+  }
+
+  const count = studentIds.length;
+  const label = count === 1 ? "student record" : "student records";
+  if (!window.confirm(`Delete ${count} selected ${label}? This cannot be undone.`)) {
+    return;
+  }
+
+  bulkDeleteButton.disabled = true;
+  try {
+    const result = await api("/api/students", {
+      method: "DELETE",
+      body: JSON.stringify({ ids: studentIds }),
+    });
+    clearSelectedStudents();
+    await loadStudents();
+    showMessage(
+      `${result.deleted} student record${result.deleted === 1 ? "" : "s"} deleted successfully.`,
+      "success",
+    );
+  } catch (error) {
+    updateSelectionControls();
+    showMessage(error.message, "error");
   }
 });
 
